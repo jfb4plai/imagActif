@@ -109,4 +109,64 @@ describe('executerLot', () => {
       expect(etats[1].statut).toBe('non_lancee')
     }
   })
+
+  it('arrête le lot quand l\'image de référence n\'existe plus (supprimée après 30 jours)', async () => {
+    const { etats, onEtat } = suivi()
+    const generer = vi.fn(async () => { throw erreur('source_indisponible') })
+    const r = await executerLot({ lignes, indices: [0, 1], construire, generer, attendre: attendreOk, arret: () => false, onEtat, memeDecor: true, referenceInitiale: 'VIEILLE' })
+    expect(r.codeArret).toBe('source_indisponible')
+    expect(etats[0].message).toMatch(/plus disponible/)
+    expect(etats[1].statut).toBe('non_lancee')
+  })
+
+  describe('même décor', () => {
+    const idDe = (g) => `g-${g.sujet}`
+
+    it('la première image créée devient la référence des suivantes', async () => {
+      const { etats, onEtat } = suivi()
+      const generer = vi.fn(async (g) => ({ id: idDe(g) }))
+      await executerLot({ lignes, indices: [0, 1, 2], construire, generer, attendre: attendreOk, arret: () => false, onEtat, memeDecor: true })
+      expect(generer.mock.calls[0]).toEqual([{ sujet: 'a' }])
+      expect(generer.mock.calls[1]).toEqual([{ sujet: 'b' }, 'g-a'])
+      expect(generer.mock.calls[2]).toEqual([{ sujet: 'c' }, 'g-a'])
+      expect(etats[2].statut).toBe('fini')
+    })
+
+    it('utilise la référence déjà faite (relance) sans recréer la base', async () => {
+      const { onEtat } = suivi()
+      const generer = vi.fn(async (g) => ({ id: idDe(g) }))
+      await executerLot({ lignes, indices: [1, 2], construire, generer, attendre: attendreOk, arret: () => false, onEtat, memeDecor: true, referenceInitiale: 'REF' })
+      expect(generer.mock.calls).toEqual([[{ sujet: 'b' }, 'REF'], [{ sujet: 'c' }, 'REF']])
+    })
+
+    it('s\'arrête si la première image échoue : pas de référence, pas d\'images incohérentes', async () => {
+      const { etats, onEtat } = suivi()
+      const generer = vi.fn(async () => { throw erreur('moderated') })
+      const r = await executerLot({ lignes, indices: [0, 1, 2], construire, generer, attendre: attendreOk, arret: () => false, onEtat, memeDecor: true })
+      expect(etats[0].statut).toBe('echec')
+      expect(etats[1].statut).toBe('non_lancee')
+      expect(etats[2].statut).toBe('non_lancee')
+      expect(r.codeArret).toBe('reference_echouee')
+      expect(generer).toHaveBeenCalledTimes(1)
+    })
+
+    it('un échec isolé après la base n\'arrête pas le lot', async () => {
+      const { etats, onEtat } = suivi()
+      let n = 0
+      const generer = vi.fn(async (g) => { n++; if (n === 2) throw erreur('moderated'); return { id: idDe(g) } })
+      const r = await executerLot({ lignes, indices: [0, 1, 2], construire, generer, attendre: attendreOk, arret: () => false, onEtat, memeDecor: true })
+      expect(etats[1].statut).toBe('echec')
+      expect(etats[2].statut).toBe('fini')
+      expect(r.codeArret).toBeNull()
+    })
+
+    it('sans « même décor », la première image échouée n\'arrête pas le lot et rien n\'est transmis en référence', async () => {
+      const { etats, onEtat } = suivi()
+      let n = 0
+      const generer = vi.fn(async (g) => { n++; if (n === 1) throw erreur('moderated'); return { id: idDe(g) } })
+      await executerLot({ lignes, indices: [0, 1], construire, generer, attendre: attendreOk, arret: () => false, onEtat })
+      expect(etats[1].statut).toBe('fini')
+      expect(generer.mock.calls[1]).toEqual([{ sujet: 'b' }])
+    })
+  })
 })

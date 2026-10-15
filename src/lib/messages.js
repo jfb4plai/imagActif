@@ -15,6 +15,7 @@ export const MESSAGES = {
   provider_error: 'Le service d\'images ne répond pas correctement. Réessayez plus tard.',
   invalid_json: 'Le contenu envoyé est invalide.',
   invalid_parent: "L'image d'origine est introuvable.",
+  reference_echouee: "La première image n'a pas abouti : sans elle, les suivantes n'ont pas de référence. Corrigez-la puis créez les images restantes.",
   source_indisponible: "Cette image n'est plus disponible (elle est supprimée au bout de 30 jours) : faites plutôt une variante ou refaites une image.",
 }
 
