@@ -20,7 +20,7 @@ async function appeler(chemin, { method = 'GET', body } = {}) {
 
 export const api = {
   accepterReglement: () => appeler('/api/terms', { method: 'POST', body: { version: TERMS_VERSION } }),
-  generer: (gabarit, parentId) => appeler('/api/generate', { method: 'POST', body: { gabarit, parentId } }),
+  generer: (gabarit, parentId, referenceId) => appeler('/api/generate', { method: 'POST', body: { gabarit, parentId, referenceId } }),
   retoucher: (sourceId, instruction) => appeler('/api/retoucher', { method: 'POST', body: { sourceId, instruction } }),
   statut: (id) => appeler(`/api/status?id=${encodeURIComponent(id)}`),
   enregistrerCle: (key) => appeler('/api/key', { method: 'PUT', body: { key } }),

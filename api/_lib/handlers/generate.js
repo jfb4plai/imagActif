@@ -1,6 +1,8 @@
 import { randomInt } from 'node:crypto'
 import { normaliserGabarit, validerPourGeneration } from '../../../src/lib/gabarit.js'
 import { composePrompt } from '../../../src/lib/composePrompt.js'
+import { composePromptReference } from '../../../src/lib/promptReference.js'
+import { SUFFIXE_RETOUCHE } from './retoucher.js'
 import { dimensions } from '../../../src/lib/ratios.js'
 import { determineRegime } from '../../../src/lib/regime.js'
 import { jourBruxelles } from '../../../src/lib/dates.js'
@@ -13,6 +15,7 @@ import { UUID_RE } from '../uuid.js'
 
 const STALE_MS = 5 * 60 * 1000
 const STATUTS = { invalid_key: 400, no_credits: 402, rate_limited: 429, provider_error: 502 }
+const LIEN_SECONDES = 300
 
 const echec = (res, status, code) => res.status(status).json({ error: MESSAGES[code], code })
 
@@ -50,6 +53,17 @@ export function createGenerateHandler({
       parentId = parent.id
     }
 
+    // Série « même décor » : l'image de référence doit être une image terminée de l'utilisateur. Contrôlé avant tout débit.
+    let reference = null
+    if (req.body?.referenceId) {
+      const idRef = String(req.body.referenceId)
+      if (!UUID_RE.test(idRef)) return echec(res, 400, 'invalid_parent')
+      const source = await repo.getGeneration(idRef, user.id)
+      if (!source) return echec(res, 400, 'invalid_parent')
+      if (source.status !== 'done' || !source.image_path) return echec(res, 400, 'source_indisponible')
+      reference = source
+    }
+
     const maintenant = now()
     const regime = determineRegime({ trialStartedAt: account.trial_started_at, hasOwnKey: account.has_own_key, now: maintenant })
     if (regime === 'none') return echec(res, 403, 'trial_over')
@@ -80,13 +94,13 @@ export function createGenerateHandler({
     const seed = gabarit.generation.seed ?? seedAleatoire()
     gabarit.generation.seed = seed
     const { width, height } = dimensions(gabarit.format.ratio)
-    const promptText = composePrompt(gabarit)
+    const promptText = reference ? composePromptReference(gabarit, SUFFIXE_RETOUCHE) : composePrompt(gabarit)
 
     let generation
     try {
       generation = await repo.insertGeneration({
         user_id: user.id, json: gabarit, prompt_text: promptText, seed, model: bfl.model,
-        key_mode: regime, quota_day: quotaDay, parent_id: parentId,
+        key_mode: regime, quota_day: quotaDay, parent_id: reference ? reference.id : parentId,
       })
     } catch (err) {
       await rembourser()
@@ -95,7 +109,10 @@ export function createGenerateHandler({
     }
 
     try {
-      const { pollingUrl } = await bfl.submit({ apiKey, prompt: promptText, width, height, seed })
+      // Avec une référence, la taille de l'image suit la référence et aucune graine n'est envoyée (comme la retouche).
+      const { pollingUrl } = reference
+        ? await bfl.edit({ apiKey, prompt: promptText, inputImageUrl: await repo.signedUrl(reference.image_path, LIEN_SECONDES) })
+        : await bfl.submit({ apiKey, prompt: promptText, width, height, seed })
       await repo.insertJob(generation.id, pollingUrl)
       return res.status(202).json({ id: generation.id })
     } catch (err) {

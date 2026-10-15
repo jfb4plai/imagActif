@@ -4,6 +4,11 @@ import { makeRes, okAuth, noAuth, fakeRepo, fakeBfl, ACCOUNT, NOW, USER, ID } fr
 import { gabaritVide } from '../../../src/lib/gabarit.js'
 import { ProviderError } from '../providers/bfl.js'
 import { TERMS_VERSION } from '../../../src/lib/terms.js'
+import { SUFFIXE_RETOUCHE } from './retoucher.js'
+
+const REF = '22222222-2222-4222-8222-222222222222'
+const refGen = (over = {}) => ({ id: REF, user_id: 'u1', status: 'done', image_path: `u1/${REF}.png`, ...over })
+const repoAvecRef = (over = {}) => fakeRepo({ getGeneration: vi.fn(async () => refGen(over)) })
 
 function gabarit(over = {}) {
   const g = gabaritVide()
@@ -203,5 +208,91 @@ describe('POST /api/generate : clé personnelle', () => {
     await createGenerateHandler(deps({ repo: avecCle(), bfl }))(req(), res)
     expect(res.code).toBe(400)
     expect(res.body.code).toBe('invalid_key')
+  })
+})
+
+describe('POST /api/generate : image de référence (même décor)', () => {
+  const corps = (extra = {}) => ({ gabarit: gabarit(), referenceId: REF, ...extra })
+
+  it('crée l\'image par bfl.edit avec un lien signé de 300 s et le prompt « même décor »', async () => {
+    const d = deps({ repo: repoAvecRef() })
+    const res = makeRes()
+    await createGenerateHandler(d)(req(corps()), res)
+    expect(res.code).toBe(202)
+    expect(d.repo.signedUrl).toHaveBeenCalledWith(`u1/${REF}.png`, 300)
+    expect(d.bfl.submit).not.toHaveBeenCalled()
+    const ligne = d.repo.insertGeneration.mock.calls[0][0]
+    expect(ligne.prompt_text).toMatch(/^Garde exactement la même composition/)
+    expect(ligne.prompt_text).toContain('Remplace uniquement le sujet par : Un chat roux.')
+    expect(ligne.prompt_text.endsWith(SUFFIXE_RETOUCHE)).toBe(true)
+    expect(d.bfl.edit).toHaveBeenCalledWith({ apiKey: 'cle-jf', prompt: ligne.prompt_text, inputImageUrl: 'https://signed.example/x' })
+    expect(d.repo.insertJob).toHaveBeenCalledWith(ID, 'https://api.eu.bfl.ai/v1/get_result?id=b2')
+  })
+
+  it('enregistre le JSON de la ligne (son propre sujet), le lien parent et aucune consigne de retouche', async () => {
+    const d = deps({ repo: repoAvecRef() })
+    await createGenerateHandler(d)(req(corps()), makeRes())
+    const ligne = d.repo.insertGeneration.mock.calls[0][0]
+    expect(ligne.parent_id).toBe(REF)
+    expect(ligne.json.sujet.description).toBe('Un chat roux')
+    expect(ligne.edit_instruction).toBeUndefined()
+    expect(ligne).toMatchObject({ key_mode: 'trial', quota_day: '2026-10-08' })
+  })
+
+  it('réserve le quota comme une création normale', async () => {
+    const d = deps({ repo: repoAvecRef() })
+    await createGenerateHandler(d)(req(corps()), makeRes())
+    expect(d.repo.reserveQuota).toHaveBeenCalledWith('u1', '2026-10-08', 10, 100)
+  })
+
+  it('refuse sans débit ni appel BFL : UUID invalide, référence inconnue ou d\'un autre utilisateur', async () => {
+    for (const [referenceId, repo] of [['pas-un-uuid', repoAvecRef()], [REF, fakeRepo()]]) {
+      const d = deps({ repo })
+      const res = makeRes()
+      await createGenerateHandler(d)(req(corps({ referenceId })), res)
+      expect(res.code).toBe(400)
+      expect(res.body.code).toBe('invalid_parent')
+      expect(d.repo.reserveQuota).not.toHaveBeenCalled()
+      expect(d.bfl.edit).not.toHaveBeenCalled()
+      expect(d.bfl.submit).not.toHaveBeenCalled()
+    }
+  })
+
+  it('refuse sans débit une référence non terminée, supprimée ou sans image', async () => {
+    for (const over of [{ status: 'pending' }, { status: 'failed' }, { image_path: null }]) {
+      const d = deps({ repo: repoAvecRef(over) })
+      const res = makeRes()
+      await createGenerateHandler(d)(req(corps()), res)
+      expect(res.code).toBe(400)
+      expect(res.body.code).toBe('source_indisponible')
+      expect(d.repo.reserveQuota).not.toHaveBeenCalled()
+      expect(d.bfl.edit).not.toHaveBeenCalled()
+    }
+  })
+
+  it('échec BFL : génération marquée échouée et quota remboursé', async () => {
+    const bfl = fakeBfl({ edit: vi.fn(async () => { throw new ProviderError('provider_error', 'x', 500) }) })
+    const d = deps({ repo: repoAvecRef(), bfl })
+    const res = makeRes()
+    await createGenerateHandler(d)(req(corps()), res)
+    expect(res.code).toBe(502)
+    expect(d.repo.markFailed).toHaveBeenCalledWith(ID, 'failed')
+    expect(d.repo.refundQuota).toHaveBeenCalledWith('u1', '2026-10-08')
+  })
+
+  it('lien signé impossible : génération marquée échouée et quota remboursé', async () => {
+    const repo = fakeRepo({ getGeneration: vi.fn(async () => refGen()), signedUrl: vi.fn(async () => { throw new Error('storage') }) })
+    const d = deps({ repo })
+    await expect(createGenerateHandler(d)(req(corps()), makeRes())).rejects.toThrow('storage')
+    expect(repo.markFailed).toHaveBeenCalledWith(ID, 'failed')
+    expect(repo.refundQuota).toHaveBeenCalledWith('u1', '2026-10-08')
+  })
+
+  it('sans referenceId, la création reste un appel submit classique', async () => {
+    const d = deps({ repo: repoAvecRef() })
+    await createGenerateHandler(d)(req(), makeRes())
+    expect(d.bfl.submit).toHaveBeenCalled()
+    expect(d.bfl.edit).not.toHaveBeenCalled()
+    expect(d.repo.signedUrl).not.toHaveBeenCalled()
   })
 })
