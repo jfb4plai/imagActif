@@ -141,7 +141,7 @@ export default function Creer({ brouillon, setBrouillon, compte, usage, regime, 
             regime={regime}
             usage={usage}
             bloque={regime === 'none' || etat === 'cours'}
-            generer={(g) => api.generer(g, null)}
+            generer={(g, referenceId) => api.generer(g, null, referenceId)}
             attendre={attendre}
             recharger={recharger}
             onEnCours={setLotEnCours}

@@ -15,12 +15,16 @@ export const COLONNES_EXTRA = CHEMINS_EXTRA.map((chemin) => {
   return { chemin, label: c.label, placeholder: c.placeholder, aide: c.aide }
 })
 
-export const colonnesDisponibles = (verrous = []) => COLONNES_EXTRA.filter((c) => !verrous.includes(c.chemin))
+// Avec « même décor », seul le détail du sujet peut varier : les autres champs contrediraient l'image de référence.
+export const COLONNES_MEME_DECOR = ['sujet.details']
+
+export const colonnesDisponibles = (verrous = [], memeDecor = false) => COLONNES_EXTRA
+  .filter((c) => !verrous.includes(c.chemin) && (!memeDecor || COLONNES_MEME_DECOR.includes(c.chemin)))
 export const sujetVerrouille = (verrous = []) => verrous.includes(CHEMIN_SUJET)
 
 // serie = { colonnes: [chemins des colonnes supplémentaires], lignes: [[sujet, ...cellules]] }
 // etats[i] = { statut, message?, genId? } suit chaque ligne ; il vit avec le tableau pour survivre à un changement d'onglet.
-export const serieVide = () => ({ colonnes: [], lignes: [['']], etats: [] })
+export const serieVide = () => ({ colonnes: [], lignes: [['']], etats: [], memeDecor: false })
 
 // Une image terminée, ou dont l'issue est à vérifier dans l'Historique, ne doit jamais être relancée (double débit du quota).
 const STATUTS_TERMINES = ['fini', 'a_verifier']
@@ -98,6 +102,18 @@ export function marquerAttente(serie, indices) {
 }
 
 export const effacerSuivi = (serie) => ({ ...serie, etats: [] })
+
+export function reglerMemeDecor(serie, actif) {
+  let s = { ...serie, memeDecor: actif }
+  if (!actif) return s
+  for (let i = s.colonnes.findIndex((c) => !COLONNES_MEME_DECOR.includes(c)); i !== -1; i = s.colonnes.findIndex((c) => !COLONNES_MEME_DECOR.includes(c))) {
+    s = changerColonne(s, i, '')
+  }
+  return s
+}
+
+// Référence d'une série « même décor » : la première image terminée dans l'ordre du tableau.
+export const referenceDeLaSerie = (serie) => serie.etats?.find((e) => e?.statut === 'fini' && e.genId)?.genId ?? null
 
 // Un modèle qui verrouille un champ ne peut pas servir de colonne : on la retire en gardant les autres cellules.
 export function retirerColonnesVerrouillees(serie, verrous = []) {

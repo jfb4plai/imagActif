@@ -104,6 +104,25 @@ describe('SerieForm', () => {
     expect(rendre()).toContain('10 à 40 secondes par image')
   })
 
+  it('propose « même décor », décoché par défaut, avec une aide honnête', () => {
+    const html = rendre()
+    expect(html).toMatch(/<input[^>]*id="serie-meme-decor"[^>]*type="checkbox"/)
+    expect(html).not.toMatch(/id="serie-meme-decor"[^>]*checked=""/)
+    expect(html).toContain('Garder le même décor')
+    expect(html).toContain('Fond, lumière et style restent identiques')
+    expect(html).toContain('peuvent changer')
+    expect(html).toContain('renvoyée à BFL')
+  })
+
+  it('coche la case et ne propose que « Détails du sujet » en colonne quand « même décor » est actif', () => {
+    const html = rendre({ serie: { colonnes: [], lignes: [['un cartable']], etats: [], memeDecor: true } })
+    expect(html).toMatch(/id="serie-meme-decor"[^>]*checked=""/)
+    expect(html).toContain('Détails du sujet')
+    expect(html).not.toContain('Arrière-plan')
+    expect(html).not.toContain('Couleurs : dominantes')
+    expect(html).toContain('contrediraient la référence')
+  })
+
   it('refuse d\'ajouter une ligne au-delà de 12', () => {
     const lignes = Array.from({ length: 12 }, (_, i) => [`s${i}`])
     const html = rendre({ serie: { colonnes: [], lignes } })

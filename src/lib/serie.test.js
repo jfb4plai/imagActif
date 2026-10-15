@@ -6,6 +6,7 @@ import {
   changerColonne, majCellule, ajouterLigne, supprimerLigne, parserTableau, collerTableau, copierTableau,
   lignesUtiles, gabaritPourLigne, verifierLot,
   lignesALancer, majEtatSerie, marquerAttente, effacerSuivi, retirerColonnesVerrouillees,
+  COLONNES_MEME_DECOR, reglerMemeDecor, referenceDeLaSerie,
 } from './serie.js'
 
 describe('COLONNES_EXTRA', () => {
@@ -32,7 +33,7 @@ describe('COLONNES_EXTRA', () => {
 
 describe('édition du tableau', () => {
   it('démarre avec une ligne vide et aucune colonne supplémentaire', () => {
-    expect(serieVide()).toEqual({ colonnes: [], lignes: [['']], etats: [] })
+    expect(serieVide()).toEqual({ colonnes: [], lignes: [['']], etats: [], memeDecor: false })
   })
   it('ajoute une colonne et élargit les lignes', () => {
     const s = changerColonne({ colonnes: [], lignes: [['a'], ['b']] }, 0, 'lumiere')
@@ -149,6 +150,37 @@ describe('suivi des images dans la série', () => {
   })
   it('changer de colonne garde le suivi', () => {
     expect(changerColonne(serie, 0, 'lumiere').etats).toEqual(serie.etats)
+  })
+})
+
+describe('même décor', () => {
+  it('ne laisse que « Détails du sujet » comme colonne possible', () => {
+    expect(COLONNES_MEME_DECOR).toEqual(['sujet.details'])
+    expect(colonnesDisponibles([], true).map((c) => c.chemin)).toEqual(['sujet.details'])
+    expect(colonnesDisponibles([], false)).toHaveLength(6)
+    expect(colonnesDisponibles(['sujet.details'], true)).toEqual([])
+  })
+  it('active le mode et retire les colonnes qui contrediraient la référence', () => {
+    const s = reglerMemeDecor({ colonnes: ['lumiere', 'sujet.details', 'decor.lieu'], lignes: [['a', 'douce', 'sur un banc', 'gare']], etats: [] }, true)
+    expect(s.memeDecor).toBe(true)
+    expect(s.colonnes).toEqual(['sujet.details'])
+    expect(s.lignes).toEqual([['a', 'sur un banc']])
+  })
+  it('désactive le mode sans toucher aux colonnes', () => {
+    const s = reglerMemeDecor({ colonnes: ['sujet.details'], lignes: [['a', 'b']], memeDecor: true }, false)
+    expect(s.memeDecor).toBe(false)
+    expect(s.colonnes).toEqual(['sujet.details'])
+  })
+  it('désigne la première image terminée de la série comme référence', () => {
+    const serie = { colonnes: [], lignes: [['a'], ['b'], ['c']], etats: [{ statut: 'echec' }, { statut: 'fini', genId: 'G2' }, { statut: 'fini', genId: 'G3' }] }
+    expect(referenceDeLaSerie(serie)).toBe('G2')
+  })
+  it('ne désigne aucune référence sans image terminée ou sans identifiant', () => {
+    expect(referenceDeLaSerie({ colonnes: [], lignes: [['a']], etats: [{ statut: 'fini' }] })).toBeNull()
+    expect(referenceDeLaSerie({ colonnes: [], lignes: [['a']] })).toBeNull()
+  })
+  it('garde le mode quand on efface le suivi', () => {
+    expect(effacerSuivi({ colonnes: [], lignes: [['a']], etats: [{ statut: 'fini' }], memeDecor: true }).memeDecor).toBe(true)
   })
 })
 

@@ -5,7 +5,7 @@ import { executerLot } from '../lib/lot.js'
 import {
   PLAFOND_SERIE, MAX_CELLULE, MAX_COLONNES_EXTRA, CHEMIN_SUJET, COLONNES_EXTRA, colonnesDisponibles, sujetVerrouille,
   changerColonne, majCellule, ajouterLigne, supprimerLigne, collerTableau, copierTableau, lignesALancer, gabaritPourLigne, verifierLot,
-  majEtatSerie, marquerAttente, effacerSuivi,
+  majEtatSerie, marquerAttente, effacerSuivi, COLONNES_MEME_DECOR, reglerMemeDecor, referenceDeLaSerie,
 } from '../lib/serie.js'
 
 const LIBELLES = {
@@ -49,7 +49,8 @@ export default function SerieForm({ serie, setSerie, gabarit, verrous, regime, u
   const n = lignesALancer(serie).length
   const reste = Math.max(LIMITE_ESSAI - usage, 0)
   const verrouille = enCours
-  const colonnesLibres = colonnesDisponibles(verrous)
+  const memeDecor = !!serie.memeDecor
+  const colonnesLibres = colonnesDisponibles(verrous, memeDecor)
 
   // « Créer » ne recrée jamais une image déjà terminée ou à vérifier : seules les lignes restantes partent.
   async function lancer() {
@@ -74,6 +75,8 @@ export default function SerieForm({ serie, setSerie, gabarit, verrous, regime, u
         if (url && vivant.current) setVignettes((v) => ({ ...v, [i]: url }))
         setSerie((s) => majEtatSerie(s, i, { message: undefined, genId: undefined, ...persistant }))
       },
+      memeDecor,
+      referenceInitiale: memeDecor ? referenceDeLaSerie(serie) : null,
     })
     if (vivant.current) {
       setEnCours(false)
@@ -91,6 +94,12 @@ export default function SerieForm({ serie, setSerie, gabarit, verrous, regime, u
     setCollage('')
     setVignettes({})
     setMessage(tronque ? `Seules les ${PLAFOND_SERIE} premières lignes ont été gardées.` : '')
+  }
+
+  function basculerMemeDecor(actif) {
+    const retirees = actif ? serie.colonnes.filter((c) => !COLONNES_MEME_DECOR.includes(c)).map((c) => libelleColonne(c).label) : []
+    setSerie(reglerMemeDecor(serie, actif))
+    setMessage(retirees.length ? `Colonne retirée car elle contredirait la référence : ${retirees.join(', ')}.` : '')
   }
 
   async function copier() {
@@ -113,6 +122,20 @@ export default function SerieForm({ serie, setSerie, gabarit, verrous, regime, u
         Chaque ligne part chez BFL : n'y mettez aucun nom ni donnée d'élève. Le style est commun, mais la composition peut varier d'une image à l'autre.
         Restez sur cette page pendant la création : quitter la page interrompt la série.
       </p>
+
+      <div style={{ marginTop: '0.75rem' }}>
+        <label className="plai-label" htmlFor="serie-meme-decor">
+          <input id="serie-meme-decor" type="checkbox" checked={memeDecor} disabled={verrouille}
+            aria-describedby="serie-meme-decor-aide" onChange={(e) => basculerMemeDecor(e.target.checked)} />
+          {' '}Garder le même décor (la première image sert de référence aux suivantes)
+        </label>
+        <p className="plai-help" id="serie-meme-decor-aide">
+          Fond, lumière et style restent identiques d'une image à l'autre. La taille et la position du sujet peuvent changer : un objet peut apparaître plus petit ou décentré. L'image de référence est renvoyée à BFL.
+        </p>
+        {memeDecor && (
+          <p className="plai-help">Avec « même décor », seule la colonne « Détails du sujet » est possible : les autres champs contrediraient la référence.</p>
+        )}
+      </div>
 
       <div className="img-actions" style={{ marginTop: '0.75rem' }}>
         {Array.from({ length: Math.min(serie.colonnes.length + 1, MAX_COLONNES_EXTRA) }, (_, p) => {
